@@ -7,9 +7,11 @@ import time
 from model_training import train
 from model_conversion import keras2engine
 from collection_pipeline import collect_data
-import pose_recognition
 import threading
+from pose_recognition import collect_poses_and_predictions, main as pose_recognition
 import queue
+
+MODEL_TESTING = False
 
 UNKNOWN = pygame.image.load(os.path.join("New_assets", "question_mark.png"))
 UNKNOWN = pygame.transform.scale(UNKNOWN, (100, 100))
@@ -31,7 +33,7 @@ SKI_POSE_HOLE = pygame.image.load(os.path.join("New_assets/Holes_in_wall", "Ski_
 BG = pygame.image.load(os.path.join("Assets/Other", "Track.png"))
 
 
-class Human:
+class PlayerCharacter:
     X_POS = 80
     Y_POS = 300
     Y_POS_DUCK = 340
@@ -52,9 +54,9 @@ class Human:
 
         self.jump_vel = self.JUMP_VEL
         self.image = self.unknown_pose
-        self.dino_rect = self.image.get_rect()
-        self.dino_rect.x = self.X_POS
-        self.dino_rect.y = self.Y_POS
+        self.pc_rect = self.image.get_rect()
+        self.pc_rect.x = self.X_POS
+        self.pc_rect.y = self.Y_POS
 
     def update(self, userInput):
         if self.standing:
@@ -106,36 +108,36 @@ class Human:
 
     def stand(self):
         self.image = self.standing_img
-        self.dino_rect = self.image.get_rect()
-        self.dino_rect.x = self.X_POS
-        self.dino_rect.y = self.Y_POS
+        self.pc_rect = self.image.get_rect()
+        self.pc_rect.x = self.X_POS
+        self.pc_rect.y = self.Y_POS
 
     def unknown_func(self):
         self.image = self.unknown_pose
-        self.dino_rect = self.image.get_rect()
-        self.dino_rect.x = self.X_POS
-        self.dino_rect.y = self.Y_POS
+        self.pc_rect = self.image.get_rect()
+        self.pc_rect.x = self.X_POS
+        self.pc_rect.y = self.Y_POS
 
     def crouch_func(self):
         self.image = self.crouch_img
-        self.dino_rect = self.image.get_rect()
-        self.dino_rect.x = self.X_POS
-        self.dino_rect.y = self.Y_POS
+        self.pc_rect = self.image.get_rect()
+        self.pc_rect.x = self.X_POS
+        self.pc_rect.y = self.Y_POS
 
     def x(self):
         self.image = self.x_img
-        self.dino_rect = self.image.get_rect()
-        self.dino_rect.x = self.X_POS
-        self.dino_rect.y = self.Y_POS
+        self.pc_rect = self.image.get_rect()
+        self.pc_rect.x = self.X_POS
+        self.pc_rect.y = self.Y_POS
 
     def ski(self):
         self.image = self.ski_img
-        self.dino_rect = self.image.get_rect()
-        self.dino_rect.x = self.X_POS
-        self.dino_rect.y = self.Y_POS
+        self.pc_rect = self.image.get_rect()
+        self.pc_rect.x = self.X_POS
+        self.pc_rect.y = self.Y_POS
 
     def draw(self, SCREEN):
-        SCREEN.blit(self.image, (self.dino_rect.x, self.dino_rect.y))
+        SCREEN.blit(self.image, (self.pc_rect.x, self.pc_rect.y))
 
 class Obstacle:
     def __init__(self, image):
@@ -183,14 +185,63 @@ class Ski_pose_hole(Obstacle):
 
 def run_pose_recognition(serial_port):
     print("Starting pose recognition thread...")
-    pose_recognition.main(serial_port)
+    pose_recognition(serial_port)
     print("Pose recognition thread exited!")
+
+def update_screen(progress):
+    pose_dict = {"standing": STANDING, "crouching": CROUCH, "x_pose": X_POSE, "ski_jump": SKI_POSE, "ski_pose": SKI_POSE}
+    font = pygame.font.Font('freesansbold.ttf', 50)
+
+    try:
+        message = progress.get_nowait()
+    except queue.Empty:
+        message = None
+
+    if message:
+        if message[0] != "quit":
+            if len(message) == 2:
+                text = font.render(f"Do pose {message[0]}!", True, (0, 0, 0))
+                textRect = text.get_rect()
+                textRect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
+
+                loop_text = font.render(message[1], True, (0, 0, 0))
+                loop_textRect = loop_text.get_rect()
+                loop_textRect.center = (50, 50)
+
+                SCREEN.blit(text, textRect)
+                SCREEN.blit(loop_text, loop_textRect)
+                SCREEN.blit(pose_dict[message[0]], (SCREEN_WIDTH // 2 - 40, SCREEN_HEIGHT // 2 - 200))
+
+            else:
+                text = font.render(
+                    f"Change from {message[0]} to {message[1]}!",
+                    True, (0, 0, 0)
+                )
+                textRect = text.get_rect()
+                textRect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
+
+                loop_text = font.render(message[2], True, (0, 0, 0))
+                loop_textRect = loop_text.get_rect()
+                loop_textRect.center = (50, 50)
+
+                SCREEN.blit(text, textRect)
+                SCREEN.blit(loop_text, loop_textRect)
+                SCREEN.blit(pose_dict[message[0]], (SCREEN_WIDTH // 2 - 200, SCREEN_HEIGHT // 2 - 200))
+                SCREEN.blit(ARROW, (SCREEN_WIDTH // 2 - 40, SCREEN_HEIGHT // 2 - 200))
+                SCREEN.blit(pose_dict[message[1]], (SCREEN_WIDTH // 2 + 140, SCREEN_HEIGHT // 2 - 200))
+
+            pygame.display.update()
+
+        else:
+            return False
+
+    return True
 
 def main():
     global game_speed, x_pos_bg, y_pos_bg, points, obstacles, gathered
     run = True
     clock = pygame.time.Clock()
-    player = Human()
+    player = PlayerCharacter()
     game_speed = 8
     x_pos_bg = 0
     y_pos_bg = 380
@@ -198,64 +249,68 @@ def main():
     gathered = 0
     font = pygame.font.Font('freesansbold.ttf', 20)
     obstacles = []
-    pose_dict = {"standing": STANDING, "crouching": CROUCH, "x_pose": X_POSE, "ski_jump": SKI_POSE}
 
-    ser = serial.Serial('COM3', baudrate=921600, timeout=1, rtscts=False, dsrdtr=False)
+    ser = serial.Serial('COM7', baudrate=921600, timeout=1, rtscts=False, dsrdtr=False)
     print("Connected to", ser.name)
     time.sleep(2)
     start_time = time.time()
     progress = queue.Queue()
     collection_thread = threading.Thread(target=collect_data, args=(ser, progress,))
     collection_thread.start()
+    font = pygame.font.Font('freesansbold.ttf', 50)
+
     while run:
-        font = pygame.font.Font('freesansbold.ttf', 50)
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 run = False
                 stop_event.set()
                 pygame.quit()
-        try:
-            message = progress.get_nowait()
-        except queue.Empty:
-            message = None
 
-        if message:
-            if message[0] != "quit":
-                if len(message) == 2:
-                    text = font.render(f"Do pose {message[0]}!", True, (0, 0, 0))
-                    textRect = text.get_rect()
-                    textRect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
-                    loop_text = font.render(message[1], True, (0, 0, 0))
-                    loop_textRect = loop_text.get_rect()
-                    loop_textRect.center = (50, 50)
-                    SCREEN.blit(text, textRect)
-                    SCREEN.blit(loop_text, loop_textRect)
-                    SCREEN.blit(pose_dict[message[0]], (SCREEN_WIDTH // 2 - 40, SCREEN_HEIGHT // 2 - 200))
-                    pygame.display.update()
-                else:
-                    text = font.render(f"Change from {message[0]} to {message[1]}!", True, (0, 0, 0))
-                    textRect = text.get_rect()
-                    textRect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
-                    loop_text = font.render(message[2], True, (0, 0, 0))
-                    loop_textRect = loop_text.get_rect()
-                    loop_textRect.center = (50, 50)
-                    SCREEN.blit(text, textRect)
-                    SCREEN.blit(loop_text, loop_textRect)
-                    SCREEN.blit(pose_dict[message[0]], (SCREEN_WIDTH // 2 - 200, SCREEN_HEIGHT // 2 - 200))
-                    SCREEN.blit(ARROW, (SCREEN_WIDTH // 2 - 40, SCREEN_HEIGHT // 2 - 200))
-                    SCREEN.blit(pose_dict[message[1]], (SCREEN_WIDTH // 2 + 140, SCREEN_HEIGHT // 2 - 200))
-                    pygame.display.update()
-            else:
-                run = False
+        if run:
+            run = update_screen(progress)
 
         clock.tick(1)
         SCREEN.fill((255, 255, 255))
 
     collection_thread.join()
+    print(f"\nTIME FOR DATA COLLECTION: {time.time() - start_time}")
     train()
+    time_conversion = time.time()
     keras2engine()
-    end_time = time.time()
-    print(f"\nTotal time: {end_time - start_time} seconds")
+    print(f"\nTIME FOR MODEL CONVERSION: {time.time() - time_conversion}")
+    print(f"\nTOTAL TIME: {time.time() - start_time} seconds")
+
+    if MODEL_TESTING == True:
+        testing_time = time.time()
+        run = True
+        q = queue.Queue()
+        model_thread = threading.Thread(target=collect_poses_and_predictions, args=(ser, q,))
+        model_thread.start()
+
+        while run:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    run = False
+                    stop_event.set()
+                    pygame.quit()
+
+            if run:
+                run = update_screen(q)
+
+            clock.tick(1)
+            SCREEN.fill((255, 255, 255))
+
+        model_thread.join()
+
+        print(f"\nTESTING TIME: {time.time() - testing_time}")
+
+        stop_event.set()
+        run = False
+        pygame.quit()
+
+        return 0
+
+
     font = pygame.font.Font('freesansbold.ttf', 30)
 
     t = threading.Thread(target=run_pose_recognition, args=(ser,), daemon=True)
@@ -292,6 +347,8 @@ def main():
             "x_pose": current_pose == "x_pose",
         }
 
+        render_start = time.perf_counter()
+
         player.update(userInput)
         player.draw(SCREEN)
 
@@ -309,7 +366,7 @@ def main():
         for obstacle in obstacles:
             obstacle.draw(SCREEN)
             obstacle.update()
-            if player.dino_rect.colliderect(obstacle.rect) and not obstacle.checked:
+            if player.pc_rect.colliderect(obstacle.rect) and not obstacle.checked:
                 obstacle.checked = True
                 if player.current_pose == obstacle.required_pose:
                     pass
@@ -322,6 +379,11 @@ def main():
 
         clock.tick(30)
         pygame.display.update()
+
+        render_time = time.perf_counter() - render_start
+        print(f"GAME RENDERING TIME: {render_time * 1000:.3f} ms")
+
+    return None
 
 
 def menu():
@@ -352,6 +414,8 @@ def menu():
                 SCREEN.fill((255, 255, 255))
                 pygame.display.update()
                 main()
+                run = False
+                break
 
 if __name__ == '__main__':
     menu()

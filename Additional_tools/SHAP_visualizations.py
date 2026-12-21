@@ -245,10 +245,10 @@ explainer = shap.Explainer(f, masker_blur, output_names=label_encoder.classes_)
 class_names = label_encoder.classes_
 
 manual_positions = {
-    0: [7, 9, 10],
-    1: [0, 1, 2],
-    2: [0, 1, 3],
-    3: [0, 1, 2]
+    0: [9, 10],
+    1: [0, 2],
+    2: [0, 3],
+    3: [0, 1]
 }
 
 ind_to_explain = []
@@ -300,17 +300,35 @@ class_names = label_encoder.classes_
 num_classes = len(class_names)
 
 fig, axes = plt.subplots(nrows=num_samples,
-                         ncols=num_classes + 1,
-                         figsize=(15, num_samples * 3))
+                         ncols=num_classes + 2,
+                         figsize=(18, num_samples * 3))
 
 if num_samples == 1:
     axes = np.array([axes])
 
+pred_class_indices = np.argmax(preds, axis=1)
+pred_labels = label_encoder.inverse_transform(pred_class_indices)
+
 for i in range(num_samples):
     ax = axes[i, 0]
-    ax.imshow(samples_to_explain[i].squeeze(), cmap='viridis')
+    img = ax.imshow(samples_to_explain[i].squeeze(), cmap='viridis', aspect='auto')
+
     ax.set_title(f"True: {true_labels[i]}", fontsize=20)
-    ax.axis('off')
+    ax.set_xlabel("Subcarrier", fontsize=11)
+    ax.set_ylabel("Sample", fontsize=11)
+    ax.tick_params(left=False, bottom=False,
+                   labelleft=False, labelbottom=False)
+
+    cbar = plt.colorbar(img, ax=ax, fraction=0.046, pad=0.04)
+    cbar.set_label("Amplitude", fontsize=9)
+
+    if i == 0:
+        ax.set_title(
+            f"Amplitude heatmap\n(higher = stronger signal)\nTrue: {true_labels[i]}",
+            fontsize=13
+        )
+    else:
+        ax.set_title(f"True: {true_labels[i]}", fontsize=13)
 
     shap_sample = shap_values.values[i, ..., 0, :]  # shape: (H, W, num_classes)
     v_max = np.abs(shap_sample).max()
@@ -328,6 +346,22 @@ for i in range(num_samples):
         if i == 0:
             ax.set_title(f"SHAP for: {class_names[j]}", fontsize=20)
         ax.axis('off')
+
+    ax_pred = axes[i, num_classes + 1]
+    ax_pred.axis('off')
+
+    pred_prob = preds[i, pred_class_indices[i]]
+
+    ax_pred.text(
+        0.5, 0.5,
+        f"Prediction:\n{pred_labels[i]}",
+        ha='center', va='center',
+        fontsize=16, fontweight='bold',
+        transform=ax_pred.transAxes
+    )
+
+    if i == 0:
+        ax_pred.set_title("Model output", fontsize=20)
 
 plt.tight_layout()
 plt.savefig("SHAP_heatmap.pdf")

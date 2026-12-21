@@ -1,19 +1,22 @@
 import csv
-from CSI_collection import read_serial_to_csv
 import time
+from CSI_collection import SerialReader, read_serial_to_csv
 
 POSES = ["standing", "crouching", "ski_jump", "x_pose"]
-LOOPS = 14
-SECONDS = 8
+LOOPS = 8
 REST = 5
 
 def collect_data(ser, progress_queue):
+    reader = SerialReader(ser)
+
     writers = {}
     files = {}
     for pose in POSES:
-        f = open(f"{pose}2.txt", mode="w", newline="", encoding="utf-8")
+        f = open(f"CSI_Data/{pose}.csv", mode="w", newline="", encoding="utf-8")
         writer = csv.writer(f)
-        writer.writerow(["type","role","mac","rssi","rate","sig_mode","mcs","bandwidth","smoothing","not_sounding","aggregation","stbc","fec_coding","sgi","noise_floor","ampdu_cnt","channel","secondary_channel","local_timestamp","ant","sig_len","rx_state","real_time_set","real_timestamp","len","CSI_DATA"])
+        writer.writerow(["type","role","mac","rssi","rate","sig_mode","mcs","bandwidth","smoothing","not_sounding",
+                         "aggregation","stbc","fec_coding","sgi","noise_floor","ampdu_cnt","channel","secondary_channel",
+                         "local_timestamp","ant","sig_len","rx_state","real_time_set","real_timestamp","len","CSI_DATA"])
         files[pose] = f
         writers[pose] = writer
 
@@ -21,12 +24,21 @@ def collect_data(ser, progress_queue):
     time.sleep(5)
     try:
         for loop in range (LOOPS):
-            # print(f"\n=== Loop {loop + 1}/{LOOPS} ===")
             for i, pose in enumerate(POSES):
-                # print(f"Do {pose} for {SECONDS} seconds...")
                 progress_queue.put([pose, str(loop+1)])
-                read_serial_to_csv(ser, writers[pose], duration=SECONDS)
-                # print(f"Added {SECONDS}s of data to {pose}.csv")
+                while True:
+                    lines = read_serial_to_csv(reader, 800, 10)
+                    if lines is None:
+                        u = 15
+                        while u:
+                            print(f"INCORRECT DATA, DO POSE {pose} AGAIN in {u} SECONDS")
+                            time.sleep(1)
+                            u = u - 1
+                        print("Do the same pose now!")
+                    else:
+                        for line in lines:
+                            writers[pose].writerow([field.strip() for field in line])
+                        break
                 if not (loop+1 == LOOPS and pose == "x_pose"):
                     if i < len(POSES) - 1:
                         next_pose = POSES[i+1]
@@ -39,5 +51,8 @@ def collect_data(ser, progress_queue):
     finally:
         for f in files.values():
             f.close()
+
+    reader.stop()
+    ser.reset_input_buffer()
 
     progress_queue.put(["quit"])
